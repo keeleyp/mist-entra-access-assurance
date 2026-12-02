@@ -72,6 +72,32 @@ def _sample_psk_page(doc, samples):
                       "Teardown deletes them with every other PSK on the demo SSID.").runs[0].italic = True
 
 
+def _hyperlink(paragraph, url, text=None, size=None):
+    """Add a clickable link (blue, underlined) to a paragraph."""
+    rid = paragraph.part.relate_to(url, "http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink",
+                                   is_external=True)
+    link = OxmlElement("w:hyperlink")
+    link.set(qn("r:id"), rid)
+    run = OxmlElement("w:r")
+    rpr = OxmlElement("w:rPr")
+    for tag, val in (("w:color", "0563C1"), ("w:u", "single")):
+        el = OxmlElement(tag)
+        el.set(qn("w:val"), val)
+        rpr.append(el)
+    if size:
+        sz = OxmlElement("w:sz")
+        sz.set(qn("w:val"), str(int(size * 2)))
+        rpr.append(sz)
+    run.append(rpr)
+    t = OxmlElement("w:t")
+    t.text = text or url
+    t.set(qn("xml:space"), "preserve")
+    run.append(t)
+    link.append(run)
+    paragraph._p.append(link)
+    return link
+
+
 def _shade(cell, fill):
     tcpr = cell._tc.get_or_add_tcPr()
     shd = OxmlElement("w:shd")
@@ -199,8 +225,8 @@ def write_report(path, ctx):
         bot = t.rows[1].cells[i]
         bot.text = ""
         up = bot.paragraphs[0]
-        ur = up.add_run(prt["url"])
-        ur.font.size = Pt(8)
+        if prt["url"]:
+            _hyperlink(up, prt["url"], size=8)
         hw = bot.add_paragraph()
         hr = hw.add_run(prt["how"])
         hr.font.size = Pt(9)

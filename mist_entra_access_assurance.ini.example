@@ -135,7 +135,11 @@ expire_days = 0
 
 ; ---------------------------------------------------------------- Output
 [output]
-; Relative paths are next to this ini. Each run adds a timestamp to the name, e.g.
+; Each run gets its own folder, <runs_dir>/<timestamp>_<build|dry-run|teardown>/, holding
+; that run's audit log, Word report and (for a teardown) the archived snapshot.
+; Relative to this ini. The active snapshot (<ini>.state.json) stays next to the ini.
+runs_dir = runs
+; File names inside the run folder; each gets the run's timestamp, e.g.
 ; Mist_AA_Demo_Report_20261119-143005.docx
 ; Word report with QR codes for every portal (written by each build).
 report = Mist_AA_Demo_Report.docx

@@ -99,6 +99,7 @@ def _c(code, text):
 # One timestamp per run, shared by the Word report and the audit log file names.
 RUN_TS = datetime.now()
 AUDIT_LOG = None
+RUN_DIR = None  # runs/<timestamp>_<mode>/ - every file this run writes goes here
 _ANSI = re.compile(r"\033\[[0-9;]*m")
 
 
@@ -136,13 +137,25 @@ def stamped(path, ts=RUN_TS):
     return f"{base}_{ts:%Y%m%d-%H%M%S}{ext}"
 
 
+def output_setting(cfg, key, default):
+    return (cfg.get("output", key, fallback="").strip() if cfg.has_section("output") else "") or default
+
+
+def make_run_dir(cfg, ini_path, mode):
+    """<ini dir>/<[output] runs_dir>/<timestamp>_<mode>/ for this run's log, report and archived snapshot."""
+    root = os.path.expanduser(output_setting(cfg, "runs_dir", "runs"))
+    if not os.path.isabs(root):
+        root = os.path.join(os.path.dirname(os.path.abspath(ini_path)), root)
+    path = os.path.join(root, f"{RUN_TS:%Y%m%d-%H%M%S}_{mode}")
+    os.makedirs(path, exist_ok=True)
+    return path
+
+
 def start_audit_log(cfg, ini_path, mode, argv):
-    p = cfg.get("output", "audit_log", fallback="").strip() if cfg.has_section("output") else ""
-    p = os.path.expanduser(p or "Mist_AA_Audit.log")
-    if not os.path.isabs(p):
-        p = os.path.join(os.path.dirname(os.path.abspath(ini_path)), p)
-    base, ext = os.path.splitext(p)
-    path = f"{base}_{RUN_TS:%Y%m%d-%H%M%S}_{mode}{ext or '.log'}"
+    global RUN_DIR
+    RUN_DIR = make_run_dir(cfg, ini_path, mode)
+    base, ext = os.path.splitext(os.path.basename(output_setting(cfg, "audit_log", "Mist_AA_Audit.log")))
+    path = os.path.join(RUN_DIR, f"{base}_{RUN_TS:%Y%m%d-%H%M%S}_{mode}{ext or '.log'}")
     fh = open(path, "w", encoding="utf-8")
     fh.write(f"Mist Access Assurance + Entra ID demo - audit log\n"
              f"Run:     {mode}\nStarted: {RUN_TS:%Y-%m-%d %H:%M:%S} {time.strftime('%Z')}\n"
@@ -240,7 +253,9 @@ class State:
         os.replace(tmp, self.path)
 
     def finish(self):
-        done = self.path.replace(".state.json", f".state.restored-{datetime.now():%Y%m%d-%H%M%S}.json")
+        """Archive the used snapshot into this run's folder."""
+        name = os.path.basename(self.path).replace(".state.json", f".state.restored-{datetime.now():%Y%m%d-%H%M%S}.json")
+        done = os.path.join(RUN_DIR, name) if RUN_DIR else os.path.join(os.path.dirname(self.path), name)
         os.replace(self.path, done)
         return done
 
@@ -1225,12 +1240,7 @@ def radius_ready(mist):
 
 
 def report_path(cfg, ini_path):
-    p = cfg.get("output", "report", fallback="").strip() if cfg.has_section("output") else ""
-    if not p:
-        p = "Mist_AA_Demo_Report.docx"
-    p = os.path.expanduser(p)
-    p = p if os.path.isabs(p) else os.path.join(os.path.dirname(os.path.abspath(ini_path)), p)
-    return stamped(p)
+    return stamped(os.path.join(RUN_DIR, os.path.basename(output_setting(cfg, "report", "Mist_AA_Demo_Report.docx"))))
 
 
 def build(cfg, mist, g, session, args):
@@ -1500,7 +1510,7 @@ def teardown(cfg, mist, g, args):
 
     done = STATE.finish()
     print(_c("1;32", "\n━━ Org and tenant restored to their pre-demo state " + "━" * 15))
-    print(_c("2", f"   Snapshot archived as {os.path.basename(done)}"))
+    print(_c("2", f"   Snapshot archived as {os.path.relpath(done, os.path.dirname(os.path.abspath(args.ini)))}"))
     print(_c("2", f"   Audit log: {AUDIT_LOG}"))
 
 

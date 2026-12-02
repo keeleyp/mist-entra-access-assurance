@@ -9,3 +9,4 @@ __pycache__/
 cert_portal_qr.png
 *.log
 blackfriars_ground_floor.png
+runs/

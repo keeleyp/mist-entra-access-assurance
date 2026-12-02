@@ -24,12 +24,18 @@ When the build finishes, it writes a **Word report** with a QR code for every po
 
 A PDF copy of this README with example screenshots is in [docs/README.pdf](docs/README.pdf) (regenerate it with `python3 docs/make_readme_pdf.py`).
 
-Every run (build, dry-run or teardown) also writes an **audit log**: the same output as the screen, without colours and with a time on each line. Both file names carry the run's timestamp, so each run keeps its own copy:
+Every run (build, dry-run or teardown) also writes an **audit log**: the same output as the screen, without colours and with a time on each line. Each run's files go in a folder of their own under `runs/`, so the project folder stays tidy:
 
-- `Mist_AA_Demo_Report_20261119-143005.docx`
-- `Mist_AA_Audit_20261119-143005_build.log`
+```
+runs/20261119-143005_build/
+    Mist_AA_Audit_20261119-143005_build.log
+    Mist_AA_Demo_Report_20261119-143005.docx
+runs/20261119-161210_teardown/
+    Mist_AA_Audit_20261119-161210_teardown.log
+    mist_entra_access_assurance.state.restored-20261119-161215.json
+```
 
-Set the base names under `[output]` in the ini.
+Set the folder (`runs_dir`) and the file names under `[output]` in the ini. The active snapshot stays next to the ini. Portal links in the report are clickable.
 
 ## Setup
 
@@ -76,7 +82,7 @@ The snapshot, `<ini>.state.json`, is written before the first change. Teardown t
 - Turns the internal CA back off if it was off before. This removes every certificate it issued. If the CA was already on, teardown keeps it and restores its providers.
 - Deletes the Entra app registrations, SAML apps, policies and group (if the build created it), and purges them from the Entra recycle bin. Demo users added to a group that already existed are removed from it.
 
-Objects the build didn't create are never touched. The snapshot is archived as `<ini>.state.restored-<time>.json`.
+Objects the build didn't create are never touched. The snapshot is archived as `<ini>.state.restored-<time>.json` in the teardown's run folder.
 
 ## Demo tips
 
