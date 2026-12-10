@@ -81,6 +81,8 @@ rule_name =
 ; Role Access Assurance returns for OpenRoaming users (label "Role: <role>").
 ; Must differ from [nac] role.
 role = Guest
+; Optional VLAN for OpenRoaming clients. Blank = untagged (the AP's native VLAN).
+vlan_id = 
 
 ; ---------------------------------------------------- 9. Access Assurance policy
 [nac]
@@ -90,6 +92,8 @@ tag_name =
 rule_name = EAP-TLS Entra users
 ; Role Access Assurance returns for the 802.1X SSID (a RADIUS-group NAC label "Role: <role>").
 role = Corp
+; Auth policy group the wireless rules sit in (the wired builder uses "Wired Policies").
+group = Wireless Policies
 
 ; ---------------------------------------------------- 11. Onboarding portals
 [psk_portal]

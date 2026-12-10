@@ -301,6 +301,8 @@ def names(cfg):
     # Roles: Access Assurance returns one (RADIUS group) for 802.1X and OpenRoaming; the PSK portal
     # stamps one on every PSK it issues.
     n["corp_role"] = cfg["nac"].get("role", "").strip() or "Corp"
+    # Auth policy group (Mist UI "group") the wireless rules sit in, apart from the wired builder's.
+    n["rule_group"] = cfg["nac"].get("group", "").strip() or "Wireless Policies"
     n["psk_role"] = cfg["psk_portal"].get("role", "").strip() or "BYOD"
     # Optional second PSK portal on the same SSID: its PSKs get a role that a WxLAN policy in the
     # PSK SSID's template limits to the internet (no local network).
@@ -333,7 +335,7 @@ def names(cfg):
                          "[openroaming] template)")
     if n["or_enabled"] and n["or_ssid"] in (n["psk_ssid"], n["cert_ssid"]):
         raise BuildError("[openroaming] ssid must differ from the PSK and 802.1X SSIDs")
-    keys = ["mist_idp", "floorplan", "psk_template", "cert_template", "psk_ssid", "cert_ssid", "nac_tag", "nac_rule",
+    keys = ["rule_group", "mist_idp", "floorplan", "psk_template", "cert_template", "psk_ssid", "cert_ssid", "nac_tag", "nac_rule",
             "psk_portal", "cert_portal", "corp_role_tag", "psk_role"]
     if n["iso_enabled"]:
         keys += ["iso_portal", "iso_role"]
@@ -910,6 +912,7 @@ def step_wlans(mist, cfg, n, site, dry):
                              f"first (e.g. a build from an older version), or rename the SSID in the ini")
 
     def wlan(ssid, tname, auth, vlan, extra, explain):
+        explain += f"; VLAN {vlan}" if vlan else "; untagged"
         tmpl = wlan_template(mist, tname, site, site["name"], dry)
         if any(x.get("ssid") == ssid and x.get("template_id") == tmpl["id"] for x in wlans):
             log("exists", "SSID", ssid, f"in {tname}")
@@ -951,7 +954,7 @@ def step_wlans(mist, cfg, n, site, dry):
         wlan(n["or_ssid"], n["or_template"],
              {"type": "eap", "pairwise": ["wpa3", "wpa2-ccmp"], "enable_mac_auth": False, "eap_reauth": False,
               "multi_psk_only": False, "private_wlan": False},
-             None,
+             int_or_none(cfg.get("openroaming", "vlan_id", fallback="")),
              {**WLAN_BEST_PRACTICE, **CLIENT_ISOLATION, "roam_mode": "11r", "disable_11be": False,
               "auth_servers": [], "mist_nac": {"enabled": True},
               "hotspot20": {"enabled": True, "operators": OPENROAMING_OPERATORS}},
@@ -1035,9 +1038,16 @@ def role_tag(mist, tag_name, role, dry):
 
 
 def rule_with_role(mist, name, body, role_tag_obj, role, dry, explain):
-    """Create the rule with the role label applied, or add the label to an existing rule."""
+    """Create the rule with the role label applied, or add the label (and policy group) to an
+    existing rule."""
     rule = mist_ensure(mist, "nacrules", "auth policy rule", name,
                        {**body, "apply_tags": [role_tag_obj["id"]]}, dry, explain)
+    if rule["id"] != DRY and rule.get("groupName") != body["groupName"]:
+        if dry:
+            log("would set", "auth policy rule", name, f"group '{body['groupName']}'")
+        else:
+            rule = mist.update("nacrules", rule["id"], {"groupName": body["groupName"]})
+            log("set", "auth policy rule", name, f"group '{body['groupName']}'")
     if rule["id"] != DRY and role_tag_obj["id"] not in (rule.get("apply_tags") or []):
         if dry:
             log("would set", "auth policy rule", name, f"role '{role}'")
@@ -1054,7 +1064,7 @@ def step_nac(mist, n, dry):
                       dry, f"matches Entra group '{n['group']}'")
     role = role_tag(mist, n["corp_role_tag"], n["corp_role"], dry)
     rule_with_role(mist, n["nac_rule"],
-                   {"name": n["nac_rule"], "action": "allow", "enabled": True, "order": 1,
+                   {"name": n["nac_rule"], "action": "allow", "enabled": True, "order": 1, "groupName": n["rule_group"],
                     "matching": {"auth_type": "eap-tls", "nactags": [tag["id"]]}},
                    role, n["corp_role"], dry, f"EAP-TLS certificate + Entra group member -> allow, role '{n['corp_role']}'")
     if n["or_enabled"]:
@@ -1064,7 +1074,7 @@ def step_nac(mist, n, dry):
                           dry, f"matches SSID {ssid}")
         role = role_tag(mist, n["or_role_tag"], n["or_role"], dry)
         rule_with_role(mist, n["or_rule"],
-                       {"name": n["or_rule"], "action": "allow", "enabled": True, "order": 2,
+                       {"name": n["or_rule"], "action": "allow", "enabled": True, "order": 2, "groupName": n["rule_group"],
                         "matching": {"nactags": [tag["id"]]}},
                        role, n["or_role"], dry, f"SSID {ssid} -> allow, role '{n['or_role']}'")
 
@@ -1213,9 +1223,9 @@ def step_cert_portal(mist, g, session, cfg, n, tenant_id, group, policies, dry):
     if cert and not dry:
         body["sso"] = {**portal_sso(tenant_id, cert), "use_sso_role_for_cert": False}
         if (portal.get("sso", {}).get("idp_cert") != body["sso"]["idp_cert"]
-                or any(portal.get(k) != body[k] for k in ("ssid", "eap_type"))):
+                or any(portal.get(k) != body[k] for k in ("ssid", "eap_type", "access_type"))):
             portal = mist.update("nacportals", portal["id"], body)
-            log("set", "certificate portal", n["cert_portal"], f"Entra ID SAML sign-in, {body['eap_type'].upper()} profile")
+            log("set", "certificate portal", n["cert_portal"], f"Entra ID SAML sign-in, {body['eap_type'].upper()} profile, {body['access_type']}")
     return portal
 
 
